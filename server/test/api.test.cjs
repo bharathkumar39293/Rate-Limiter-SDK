@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+process.env.PORTAL_ORIGIN = 'https://portal.example.test';
 const { app } = require('../dist/app');
 const { initDb } = require('../dist/services/logger');
 const { pool } = require('../dist/db/pool');
@@ -51,7 +52,10 @@ test('authenticated API validates inputs and isolates tenants', { timeout: 30000
         const email=require('node:crypto').randomUUID()+'@example.com';
         const r=await portal('/auth/register',null,{email,password:'test-password-long-123'});
         assert.equal(r.status,201);
-        accounts.push({email,cookie:r.headers.get('set-cookie').split(';')[0]});
+        const setCookie=r.headers.get('set-cookie');
+        assert.match(setCookie,/;\s*Secure(?:;|$)/i);
+        assert.match(setCookie,/;\s*SameSite=None(?:;|$)/i);
+        accounts.push({email,cookie:setCookie.split(';')[0]});
       }
       const a=await (await portal('/apps',accounts[0].cookie,{name:'Rotation App'})).json();
       for(const path of ['keys','stats']) assert.equal((await portal('/apps/'+a.id+'/'+path,accounts[1].cookie)).status,404);

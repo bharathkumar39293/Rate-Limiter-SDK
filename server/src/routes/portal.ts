@@ -6,6 +6,8 @@ import { createKey, hashKey } from '../services/keys';
 const derive = promisify(scrypt);
 const router = Router();
 const origin = process.env.PORTAL_ORIGIN || 'http://localhost:5173';
+const secureSessionCookie = origin.startsWith('https://');
+const sameSite = secureSessionCookie ? 'none' : 'strict';
 const wrap = (fn: RequestHandler): RequestHandler => (req,res,next) => { Promise.resolve(fn(req,res,next)).catch(() => res.status(503).json({error:'Portal unavailable'})); };
 declare global { namespace Express { interface Request { user?: { id:number; demo:boolean }; appId?:number } } }
 router.use((req,res,next) => {
@@ -22,14 +24,14 @@ const session:RequestHandler=wrap(async(req,res,next)=>{
 async function issueSession(res:any,id:number){
  const token=randomBytes(32).toString('hex');
  await pool.query("INSERT INTO sessions VALUES($1,$2,NOW()+INTERVAL '1 hour')",[hashKey(token),id]);
- res.cookie('rl_session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'strict',maxAge:3600000,path:'/'});
+ res.cookie('rl_session',token,{httpOnly:true,secure:secureSessionCookie,sameSite,maxAge:3600000,path:'/'});
 }
 router.post('/auth/:action',wrap(async(req,res)=>{
  const action=req.params.action;
  if(action==='logout'){
  const token=req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('rl_session='))?.slice(11);
  if(token)await pool.query('DELETE FROM sessions WHERE token_hash=$1',[hashKey(token)]);
- res.clearCookie('rl_session',{path:'/'});res.sendStatus(204);return;
+ res.clearCookie('rl_session',{path:'/',secure:secureSessionCookie,sameSite});res.sendStatus(204);return;
  }
  if(action==='demo'){
  // Demo creation is opt-in until deployment-level abuse controls are configured.
